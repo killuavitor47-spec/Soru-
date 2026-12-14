@@ -1,0 +1,285 @@
+-- ============================================================
+-- NAMELESS GLITCH MODULE (BOOSTS & BIG SKIN BUG)
+-- ============================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local GlitchModule = {}
+
+GlitchModule.Config = {
+	Sanguine = { enabled = false, power = 400, duration = 0.9, requiredCharge = 1.0 },
+	Diamond  = { enabled = false, power = 250, duration = 0.3, requiredCharge = 1.0 },
+	DTalon   = { enabled = false, power = 400, duration = 0.9, requiredCharge = 1.0 },
+	EClaw    = { enabled = false, power = 400, duration = 1.7, requiredCharge = 0.0 },
+	BigSkin  = { enabled = false },
+}
+
+local sharkZActive, vActive, cursedZActive = false, false, false
+local rightTouchActive = false
+
+local function isValidStopCondition()
+	local tool = lp.Character and lp.Character:FindFirstChildOfClass("Tool")
+	return (tool and tool.Name == "Shark Anchor" and sharkZActive)
+		or vActive
+		or (tool and tool.Name == "Cursed Dual Katana" and cursedZActive)
+end
+
+local function runLinearBoost(cfg)
+	local char = lp.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+
+	local dir = camera.CFrame.LookVector
+	hum.PlatformStand = true
+
+	local att = Instance.new("Attachment", hrp)
+	local lv = Instance.new("LinearVelocity", hrp)
+	lv.MaxForce = 9999999
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	lv.VectorVelocity = dir * cfg.power
+	lv.Attachment0 = att
+
+	local active = true
+	local endTime = tick() + cfg.duration
+	local dmgConn
+
+	local function stopPropulsion()
+		if not active then return end
+		active = false
+		if lv then lv:Destroy() end
+		if att then att:Destroy() end
+		if hum then hum.PlatformStand = false end
+		if dmgConn then dmgConn:Disconnect() end
+	end
+
+	local dmgLabel = lp:FindFirstChild("PlayerGui")
+		and lp.PlayerGui:FindFirstChild("Main")
+		and lp.PlayerGui.Main:FindFirstChild("DmgCounter")
+		and lp.PlayerGui.Main.DmgCounter:FindFirstChild("Text")
+	local startText = dmgLabel and dmgLabel.Text or ""
+
+	if dmgLabel then
+		dmgConn = dmgLabel:GetPropertyChangedSignal("Text"):Connect(function()
+			local currentText = dmgLabel.Text
+			if (currentText ~= startText and currentText ~= "" and currentText ~= "0") or (rightTouchActive and isValidStopCondition()) then
+				stopPropulsion()
+			end
+		end)
+	end
+
+	while active and tick() < endTime do
+		task.wait()
+	end
+	stopPropulsion()
+end
+
+-- Sanguine Z Boost
+local multiCharging, multiChargeStart = false, 0
+RunService.Heartbeat:Connect(function()
+	local cfg = GlitchModule.Config.Sanguine
+	if not cfg.enabled then return end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	local isGC = false
+	for _, a in pairs(hum:GetPlayingAnimationTracks()) do
+		if a.Animation.AnimationId:find("14418367908") or a.Name == "GhoulZCharge" then
+			isGC = true
+			break
+		end
+	end
+
+	if isGC then
+		if not multiCharging then multiCharging = true; multiChargeStart = tick() end
+	else
+		if multiCharging then
+			if (tick() - multiChargeStart) >= cfg.requiredCharge then
+				task.spawn(function() runLinearBoost(cfg) end)
+			end
+			multiCharging = false; multiChargeStart = 0
+		end
+	end
+end)
+
+-- Diamond Boost
+local diamondCharging, diamondChargeStart = false, 0
+RunService.Heartbeat:Connect(function()
+	local cfg = GlitchModule.Config.Diamond
+	if not cfg.enabled then return end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	local isC = false
+	for _, a in pairs(hum:GetPlayingAnimationTracks()) do
+		if a.Animation.AnimationId:find("14414815375") then
+			isC = true
+			break
+		end
+	end
+
+	if isC then
+		if not diamondCharging then diamondCharging = true; diamondChargeStart = tick() end
+	else
+		if diamondCharging then
+			if (tick() - diamondChargeStart) >= cfg.requiredCharge then
+				task.spawn(function() runLinearBoost(cfg) end)
+			end
+			diamondCharging = false; diamondChargeStart = 0
+		end
+	end
+end)
+
+-- DTalon Z Boost
+local dtalonCharging, dtalonChargeStart = false, 0
+RunService.Heartbeat:Connect(function()
+	local cfg = GlitchModule.Config.DTalon
+	if not cfg.enabled then return end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	local isC = false
+	for _, a in pairs(hum:GetPlayingAnimationTracks()) do
+		if a.Animation.AnimationId:find("18839089313") or a.Name == "DTalon_ZCharge" then
+			isC = true
+			break
+		end
+	end
+
+	if isC then
+		if not dtalonCharging then dtalonCharging = true; dtalonChargeStart = tick() end
+	else
+		if dtalonCharging then
+			if (tick() - dtalonChargeStart) >= cfg.requiredCharge then
+				task.spawn(function() runLinearBoost(cfg) end)
+			end
+			dtalonCharging = false; dtalonChargeStart = 0
+		end
+	end
+end)
+
+-- EClaw X Boost
+local eclawBoosted = false
+local function hookEClaw(hum)
+	hum.AnimationPlayed:Connect(function(track)
+		local cfg = GlitchModule.Config.EClaw
+		if not cfg.enabled then return end
+		if track.Animation.AnimationId:find("6875496851") or track.Name == "ElectroClawXImpact" then
+			eclawBoosted = false
+			local chargeStart = tick()
+			track.Stopped:Connect(function()
+				if not cfg.enabled and not eclawBoosted then return end
+				if (tick() - chargeStart) >= cfg.requiredCharge then
+					eclawBoosted = true
+					task.spawn(function() runLinearBoost(cfg) end)
+				end
+			end)
+		end
+	end)
+end
+
+lp.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid")
+	hookEClaw(hum)
+end)
+if lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") then
+	hookEClaw(lp.Character:FindFirstChildOfClass("Humanoid"))
+end
+
+-- Big Skin Bug
+local bigSkinOriginal = {}
+local function applyBigSkin(char)
+	local data = bigSkinOriginal[char]
+	if not data then return end
+	for item in pairs(data.accessories) do item.Parent = nil end
+	for part in pairs(data.parts) do
+		part.Color = Color3.fromRGB(128, 128, 128)
+		part.Material = Enum.Material.SmoothPlastic
+		part.CanCollide = true
+		if part:IsA("MeshPart") then part.TextureID = "" end
+		local nameLower = part.Name:lower()
+		if nameLower:match("torso") then
+			part.Size = Vector3.new(5.6, 4.4, 3.4)
+		elseif nameLower:match("leg") or nameLower:match("arm") then
+			part.Size = Vector3.new(2.6, 4.8, 2.6)
+		elseif nameLower == "head" then
+			part.Size = Vector3.new(2.2, 2.2, 2.2)
+			local mesh = part:FindFirstChildOfClass("SpecialMesh")
+			if mesh then mesh.Parent = nil end
+		end
+	end
+	for joint, saved in pairs(data.joints) do
+		local jName = joint.Name:lower()
+		local c0 = saved.C0
+		if jName:match("rightshoulder") or jName:match("right shoulder") then
+			joint.C0 = c0 * CFrame.new(2.4, 0.6, 0)
+		elseif jName:match("leftshoulder") or jName:match("left shoulder") then
+			joint.C0 = c0 * CFrame.new(-2.4, 0.6, 0)
+		elseif jName:match("righthip") or jName:match("right hip") then
+			joint.C0 = c0 * CFrame.new(0.9, -0.6, 0)
+		elseif jName:match("lefthip") or jName:match("left hip") then
+			joint.C0 = c0 * CFrame.new(-0.9, -0.6, 0)
+		elseif jName:match("neck") then
+			joint.C0 = c0 * CFrame.new(0, 0.8, 0)
+		end
+	end
+end
+
+local function saveBigSkinOriginal(char)
+	local data = { parts = {}, accessories = {}, joints = {} }
+	for _, item in pairs(char:GetDescendants()) do
+		if item:IsA("Accessory") or item:IsA("Clothing") or item:IsA("ShirtGraphic") or item:IsA("Decal") then
+			data.accessories[item] = { Parent = item.Parent }
+		elseif item:IsA("BasePart") and item.Name ~= "HumanoidRootPart" then
+			local saved = { Size = item.Size, Color = item.Color, Material = item.Material, TextureID = item:IsA("MeshPart") and item.TextureID or nil }
+			if item.Name == "Head" then
+				local mesh = item:FindFirstChildOfClass("SpecialMesh")
+				if mesh then saved.MeshParent = mesh.Parent end
+			end
+			data.parts[item] = saved
+		elseif item:IsA("Motor6D") and item.Part0 and item.Part1 then
+			data.joints[item] = { C0 = item.C0, C1 = item.C1 }
+		end
+	end
+	bigSkinOriginal[char] = data
+end
+
+local function restoreBigSkin(char)
+	local data = bigSkinOriginal[char]
+	if not data then return end
+	for item, saved in pairs(data.accessories) do
+		if saved.Parent then item.Parent = saved.Parent end
+	end
+	for part, saved in pairs(data.parts) do
+		part.Size = saved.Size
+		part.Color = saved.Color
+		part.Material = saved.Material
+		if saved.TextureID and part:IsA("MeshPart") then part.TextureID = saved.TextureID end
+		if saved.MeshParent and part.Name == "Head" then
+			local mesh = part:FindFirstChildOfClass("SpecialMesh")
+			if not mesh and saved.MeshParent ~= part then
+				local oldMesh = saved.MeshParent:FindFirstChildOfClass("SpecialMesh")
+				if oldMesh then oldMesh.Parent = part end
+			end
+		end
+	end
+	for joint, saved in pairs(data.joints) do
+		joint.C0 = saved.C0
+		joint.C1 = saved.C1
+	end
+	bigSkinOriginal[char] = nil
+end
+
+function GlitchModule:SetBigSkin(state)
+	self.Config.BigSkin.enabled = state
+	if state and lp.Character then
+		saveBigSkinOriginal(lp.Character)
+		applyBigSkin(lp.Character)
+	elseif not state and lp.Character then
+		restoreBigSkin(lp.Character)
+	end
+end
+
+_G.NamelessGlitchModule = GlitchModule

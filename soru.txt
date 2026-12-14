@@ -1,0 +1,235 @@
+-- ============================================================
+-- NAMELESS SORU AUTO AIM MODULE
+-- ============================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local SoruAimModule = {}
+
+local enabled = false
+local maxRange = 300
+local aimMode = "360"         -- "360", "180", "FOV"
+local fovType = "V1"          -- "V1" (centro da tela), "V2" (mouse)
+local fovRadius = 100
+local priority = "Nearest"    -- "Nearest", "Low HP", "Looking At Me"
+local showFOVCircle = false
+local currentTarget = nil
+local predictedPos = nil
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Nameless_Soru_FOV_Gui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.Parent = CoreGui
+
+local FOVFrame = Instance.new("Frame")
+FOVFrame.Name = "SoruFOVCircle"
+FOVFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+FOVFrame.BackgroundTransparency = 1
+FOVFrame.Visible = false
+FOVFrame.Parent = ScreenGui
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(0, 255, 0)
+Stroke.Thickness = 2
+Stroke.Parent = FOVFrame
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(1, 0)
+Corner.Parent = FOVFrame
+
+local function getHRP(model)
+	return model and model:FindFirstChild("HumanoidRootPart")
+end
+
+local function isAlly(targetPlayer)
+	local myGui = player:FindFirstChild("PlayerGui")
+	local scrolling = myGui
+		and myGui:FindFirstChild("Main")
+		and myGui.Main:FindFirstChild("Allies")
+		and myGui.Main.Allies:FindFirstChild("Container")
+		and myGui.Main.Allies.Container:FindFirstChild("Allies")
+		and myGui.Main.Allies.Container.Allies:FindFirstChild("ScrollingFrame")
+	if scrolling then
+		for _, frame in pairs(scrolling:GetDescendants()) do
+			if frame:IsA("ImageButton") and frame.Name == targetPlayer.Name then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isProtected(targetPlayer)
+	local char = targetPlayer and targetPlayer.Character
+	if not char then return true end
+	if char:GetAttribute("SafeZone") == true or char:GetAttribute("PvpDisabled") == true or char:GetAttribute("CombatProtected") == true or char:GetAttribute("PVP") == false then
+		return true
+	end
+	if targetPlayer:GetAttribute("SafeZone") == true or targetPlayer:GetAttribute("PvpDisabled") == true or targetPlayer:GetAttribute("CombatProtected") == true then
+		return true
+	end
+	if char:FindFirstChild("SafeZone") or char:FindFirstChild("CombatPD") or char:FindFirstChild("PvpDisabled") or char:FindFirstChildWhichIsA("ForceField") then
+		return true
+	end
+	return false
+end
+
+local function isEnemy(targetPlayer)
+	if not targetPlayer or targetPlayer == player or isProtected(targetPlayer) then
+		return false
+	end
+	local myTeam, targetTeam = player.Team, targetPlayer.Team
+	if myTeam and targetTeam then
+		if myTeam.Name == "Pirates" and targetTeam.Name == "Marines" then return true end
+		if myTeam.Name == "Marines" and targetTeam.Name == "Pirates" then return true end
+		if myTeam.Name == "Pirates" and targetTeam.Name == "Pirates" then return not isAlly(targetPlayer) end
+		if myTeam.Name == "Marines" and targetTeam.Name == "Marines" then return false end
+	end
+	return true
+end
+
+local function getFOVCenter()
+	if fovType == "V2" then
+		return UserInputService:GetMouseLocation()
+	end
+	if not camera then camera = workspace.CurrentCamera end
+	return camera.ViewportSize / 2
+end
+
+local function isValid(hrp, lpHRP)
+	if not hrp or not lpHRP then return false end
+	if aimMode == "180" then
+		local dir = (hrp.Position - lpHRP.Position).Unit
+		if lpHRP.CFrame.LookVector:Dot(dir) < 0 then return false end
+	elseif aimMode == "FOV" then
+		local screenPos, onScreen = camera:WorldToViewportPoint(hrp.Position)
+		if not onScreen then return false end
+		local center = getFOVCenter()
+		if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude > fovRadius then
+			return false
+		end
+	end
+	return true
+end
+
+local function getSoruTarget(lpHRP)
+	if not lpHRP then return nil end
+	local valid = {}
+
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= player and isEnemy(pl) and pl.Character and pl.Character.Parent then
+			local hum = pl.Character:FindFirstChildWhichIsA("Humanoid")
+			local hrp = getHRP(pl.Character)
+			if hum and hum.Health > 0 and hrp and isValid(hrp, lpHRP) then
+				local dist = (hrp.Position - lpHRP.Position).Magnitude
+				if dist <= maxRange then
+					table.insert(valid, { HRP = hrp, Humanoid = hum, Distance = dist })
+				end
+			end
+		end
+	end
+
+	if #valid == 0 then return nil end
+
+	if aimMode == "360" or aimMode == "180" then
+		if priority == "Nearest" then
+			table.sort(valid, function(a, b) return a.Distance < b.Distance end)
+		elseif priority == "Low HP" then
+			table.sort(valid, function(a, b) return a.Humanoid.Health < b.Humanoid.Health end)
+		elseif priority == "Looking At Me" then
+			table.sort(valid, function(a, b)
+				local dirA = (lpHRP.Position - a.HRP.Position).Unit
+				local dirB = (lpHRP.Position - b.HRP.Position).Unit
+				return a.HRP.CFrame.LookVector:Dot(dirA) > b.HRP.CFrame.LookVector:Dot(dirB)
+			end)
+		end
+	else
+		local center = getFOVCenter()
+		table.sort(valid, function(a, b)
+			local pA = camera:WorldToViewportPoint(a.HRP.Position)
+			local pB = camera:WorldToViewportPoint(b.HRP.Position)
+			return (Vector2.new(pA.X, pA.Y) - center).Magnitude < (Vector2.new(pB.X, pB.Y) - center).Magnitude
+		end)
+	end
+
+	return valid[1].HRP
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		if enabled then
+			local myHRP = getHRP(player.Character)
+			local targetHRP = myHRP and getSoruTarget(myHRP)
+			if targetHRP then
+				currentTarget = targetHRP
+				predictedPos = targetHRP.Position
+			else
+				currentTarget = nil
+				predictedPos = nil
+			end
+		else
+			currentTarget = nil
+			predictedPos = nil
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if showFOVCircle and enabled then
+		local center = getFOVCenter()
+		FOVFrame.Position = UDim2.new(0, center.X, 0, center.Y)
+		FOVFrame.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+		FOVFrame.Visible = true
+	else
+		FOVFrame.Visible = false
+	end
+end)
+
+local mouse = player:GetMouse()
+task.spawn(function()
+	local mt = getrawmetatable(game)
+	if not mt then return end
+	local oldNamecall = mt.__namecall
+	local oldIndex = mt.__index
+	setreadonly(mt, false)
+
+	mt.__namecall = newcclosure(function(self, ...)
+		local args = { ... }
+		if enabled and predictedPos and args[1] == "C" then
+			for i, arg in ipairs(args) do
+				if typeof(arg) == "Vector3" then
+					args[i] = predictedPos
+				end
+			end
+		end
+		return oldNamecall(self, unpack(args))
+	end)
+
+	mt.__index = newcclosure(function(t, k)
+		if enabled and predictedPos and t == mouse then
+			if k == "Hit" then return CFrame.new(predictedPos) end
+			if k == "Target" then return nil end
+		end
+		return oldIndex(t, k)
+	end)
+
+	setreadonly(mt, true)
+end)
+
+function SoruAimModule:SetEnabled(v) enabled = v; if not v then currentTarget = nil; predictedPos = nil end end
+function SoruAimModule:SetRange(v) maxRange = v end
+function SoruAimModule:SetAimMode(v) aimMode = v end
+function SoruAimModule:SetFOVType(v) fovType = v end
+function SoruAimModule:SetFOVRadius(v) fovRadius = v end
+function SoruAimModule:SetPriority(v) priority = v end
+function SoruAimModule:SetShowFOVCircle(v) showFOVCircle = v end
+function SoruAimModule:GetPredictedPos() return predictedPos end
+
+_G.NamelessSoruAimModule = SoruAimModule
